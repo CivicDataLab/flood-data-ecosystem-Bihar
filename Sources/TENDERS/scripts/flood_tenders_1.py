@@ -7,6 +7,9 @@ import glob
 
 sys.path.append(os.path.dirname(os.path.abspath(__file__)))
 from tender_tagging import classify_response, tag_scheme
+from month_scope import parse_month
+
+MONTH = parse_month('Tag the monthly tender dumps that look flood-related.')
 
 # === CONFIG ===
 BASE_PATH = os.getcwd()
@@ -83,7 +86,16 @@ def flood_filter(row):
     return str(is_flood), str(pos_kw), str(neg_kw)
 
 # === PROCESS EACH CSV ===
-csvs = glob.glob(os.path.join(MONTHLY_TENDERS_PATH, '*.csv'))
+# With --month, re-tag only that month. The per-month outputs already on disk
+# are left alone and still go into flood_tenders_all.csv below, so the aggregate
+# stays complete without paying to tag six years of tenders again.
+if MONTH:
+    csvs = [os.path.join(MONTHLY_TENDERS_PATH, '{}_tenders.csv'.format(MONTH))]
+    if not os.path.exists(csvs[0]):
+        raise SystemExit('no monthly tender file for {}: {}'.format(MONTH, csvs[0]))
+else:
+    csvs = glob.glob(os.path.join(MONTHLY_TENDERS_PATH, '*.csv'))
+print('tagging {} monthly file(s)'.format(len(csvs)))
 
 for csv in csvs:
     filename = os.path.basename(csv)

@@ -1,6 +1,7 @@
 import pandas as pd
 import os
 import re
+import sys
 from tqdm import tqdm 
 import warnings
 
@@ -42,7 +43,15 @@ for (dt, _blk), sdt in BLOCK_TO_SDTNAME.items():
 
 #BLOCK_HQs = list(OD_BLOCKS[OD_BLOCKS.HQ=='y']['revenue_ci'])
 
+sys.path.append(os.path.dirname(os.path.abspath(__file__)))
+from month_scope import parse_month, select, splice
+
+MONTH = parse_month('Geocode district-tagged flood tenders to a block and sub-district.')
+
+BLOCK_GEOTAGGED_PATH = os.path.join(TENDER_DATA_PATH, 'floodtenders_blockgeotagged.csv')
+
 tenders_df  = pd.read_csv(os.path.join(TENDER_DATA_PATH, 'floodtenders_districtgeotagged.csv'), keep_default_na=False)
+tenders_df = select(tenders_df, MONTH)
 
 MASTER_DFs = []
 for FOCUS_DISTRICT in tqdm(BR_VILLAGES.dtname.unique()):
@@ -217,7 +226,10 @@ for d, sdt in zip(_dist_norm, MASTER_DF['tender_subdistrict']):
 
 MASTER_DF['SDTNAME_FINALISED'] = [a or b for a, b in zip(_from_block, _from_text)]
 
-MASTER_DF.to_csv(os.path.join(TENDER_DATA_PATH, 'floodtenders_blockgeotagged.csv'))
+# The sanity checks below report on this run's rows, so splice into a separate
+# frame rather than reassigning MASTER_DF.
+splice(MASTER_DF, BLOCK_GEOTAGGED_PATH, MONTH, index=True,
+       keep_default_na=False).to_csv(BLOCK_GEOTAGGED_PATH)
 
 
 # === SANITY CHECKS ===
