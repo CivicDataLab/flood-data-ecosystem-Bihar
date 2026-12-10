@@ -1,7 +1,7 @@
 import pandas as pd
 import glob
 import os
-data_path = os.getcwd()+r'/Sources/WORLDPOP/data/'
+data_path = os.getcwd()+ '/Sources/WORLDPOP/data/'
 
 
 files = glob.glob(data_path+'worldpopstats_*.csv')
@@ -11,7 +11,7 @@ for file in files:
     df['year'] = int(file.split('_')[-1][:-4])
     dfs.append(df)
 
-master_df = pd.concat(dfs) 
+master_df = pd.concat(dfs)
 master_df = master_df.sort_values(by='year').reset_index(drop=True)
 
 projection_files = glob.glob(data_path+'*_projections.csv')

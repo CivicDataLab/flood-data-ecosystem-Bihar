@@ -157,18 +157,9 @@ def retrieve_assam_revenue_circle_data(year: int):
     Retrives assam revenue circle data from the year wise .tif file
     """
     for month in [
-        "01",
-        "02",
-        "03",
-        "04",
-        "05",
-        "06",
-        "07",
-        "08",
-        "09",
-        "10",
-        "11",
-        "12",
+
+        "07"
+
     ]:
         month_and_year_filename = "{}_{}".format(str(year), str(month))
         try:
@@ -231,8 +222,8 @@ if __name__ == "__main__":
     year = int(year)
 
     # IF the year is current year, specify start and end date
-    start_date = "2020-01-01"
-    end_date = "2020-06-30"
+    start_date = "2026-07-01"
+    end_date = "2026-07-31"
 
     download_data(year, start_date=start_date, end_date=end_date)
     parse_and_format_data(year, start_date=start_date, end_date=end_date)

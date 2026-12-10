@@ -1,6 +1,9 @@
 #Large files
 *.nc
 *.tif
+Sources/WORLDPOP/ind_agesex_structures_2025_CN_1km_R2025A_UA_v1.zip
+Sources/WORLDPOP/ind_agesex_structures_2026_CN_1km_R2025A_UA_v1.zip
+Maps/br-ids-drr_shapefile/br_villages_final_filtered.geojson
 Waterlevel_assam_stations.csv
 MissionAntyodaya2020_Assam.xlsx
 scraped_data.csv
