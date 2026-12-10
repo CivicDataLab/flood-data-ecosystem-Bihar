@@ -7,8 +7,8 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 
 
 
-INPUT_FOLDER = r"D:\CDL\Bihar Scraper\full_data"
-OUTPUT_CSV = r"D:\CDL\Bihar Scraper\tenders_full_data.csv"
+INPUT_FOLDER = r"D:\CDL\Bihar Scraper\full_data_june_2026"
+OUTPUT_CSV = r"D:\CDL\flood-data-ecosystem-Bihar\Sources\TENDERS\data\monthly_tenders\2026_06.csv"
 
 
 

@@ -1,47 +1,34 @@
-import os
-import glob
+import os, glob, sys
 import rasterio
-import sys
 
 year = str(sys.argv[1])
+RASTER_DIR = r'D:\CDL\flood-data-ecosystem-Bihar\Sources\WORLDPOP\bihar_tifs'
 
-# FEMALE
-files = glob.glob('assam_f_*_{}.tif'.format(year))
+def load_sum(pattern):
+    files = glob.glob(os.path.join(RASTER_DIR, pattern))
+    if not files:
+        raise FileNotFoundError(f"No files match {pattern} in {RASTER_DIR}")
+    first = rasterio.open(files[0])
+    arr = first.read(1)
+    for fp in files[1:]:
+        arr = arr + rasterio.open(fp).read(1)
+    return arr, first
 
-raster = rasterio.open(files[0])
-f_raster_array = raster.read(1)
+# FEMALE — match the female bands only
+f_arr, ref = load_sum(f'*_f_*_{year}*.tif')
 
-for file in files[1:]:
-   f_raster_array = f_raster_array + rasterio.open(file).read(1)
+# MALE — match the male bands only
+m_arr, _   = load_sum(f'*_m_*_{year}*.tif')
 
-# SAVE THE TOTAL RASTER FOR THE YEAR
-meta = raster.meta
+# avoid divide-by-zero
+import numpy as np
+sex_ratio = np.where(m_arr == 0, 0, f_arr / m_arr)
+
+meta = ref.meta
 meta['compress'] = 'deflate'
-meta['crs'] = raster.crs
-meta['transform'] = raster.transform
+meta['dtype'] = 'float32'
 
-#with rasterio.open('annual_assam_f_{}.tif'.format(year), 'w', **meta) as dst:
- #   dst.write(f_raster_array, 1)
-
-
-#MALE
-files = glob.glob('assam_m_*_{}.tif'.format(year))
-
-raster = rasterio.open(files[0])
-m_raster_array = raster.read(1)
-
-for file in files[1:]:
-	m_raster_array = m_raster_array + rasterio.open(file).read(1)
-
-
-sex_ratio_array = f_raster_array/m_raster_array
-
-# SAVE THE SEX RATIO RASTER FOR THE YEAR
-
-meta = raster.meta
-meta['compress'] = 'deflate'
-meta['crs'] = raster.crs
-meta['transform'] = raster.transform
-
-with rasterio.open('sexratio_assam_{}.tif'.format(year), 'w', **meta) as dst:
-	dst.write(sex_ratio_array, 1)
+out = os.path.join(RASTER_DIR, f'sexratio_bihar_{year}.tif')
+with rasterio.open(out, 'w', **meta) as dst:
+    dst.write(sex_ratio.astype('float32'), 1)
+print('saved:', out)

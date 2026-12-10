@@ -2,18 +2,36 @@ import pandas as pd
 import geopandas as gpd
 import re
 import os
+import sys
 from difflib import SequenceMatcher
 
-tenders_df = pd.read_csv(r'D:\CDL\flood-data-ecosystem-Bihar\Sources\TENDERS\data\flood_tenders_all.csv')
+# Paths are resolved from this file's location so the scripts run from any
+# checkout on any OS.
+REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
+TENDER_DATA_PATH = os.path.join(REPO_ROOT, 'Sources', 'TENDERS', 'data')
+MAPS_PATH = os.path.join(REPO_ROOT, 'Maps', 'br-ids-drr_shapefile')
+
+
+sys.path.append(os.path.dirname(os.path.abspath(__file__)))
+from month_scope import parse_month, select, splice
+
+MONTH = parse_month('Geocode flood tenders to a district.')
+
+DISTRICT_GEOTAGGED_PATH = os.path.join(TENDER_DATA_PATH, 'floodtenders_districtgeotagged.csv')
+
+# 'flood', not 'floBR': a find-and-replace of od -> BR across this file caught the
+# middle of the filename too, so this stage could not find its input at all.
+tenders_df = pd.read_csv(os.path.join(TENDER_DATA_PATH, 'flood_tenders_all.csv'))
+tenders_df = select(tenders_df, MONTH)
 
 #HP_VILLAGES = gpd.read_file(os.getcwd()+'/Maps/assam_village_complete_with_revenueCircle_district_35_oct2022.geojson',
- #                              driver='GeoJSON')
-OD_VILLAGES = pd.read_csv(r'D:\CDL\flood-data-ecosystem-Bihar\Maps\br-ids-drr_shapefile\BIHAR_VILLAGES.csv', encoding='utf-8').dropna()
+ #                              driver='GeoJSON')                
+BR_VILLAGES = pd.read_csv(os.path.join(MAPS_PATH, 'BIHAR_VILLAGES.csv'), encoding='utf-8').dropna()
 
 #Clean village names
-od_villages = OD_VILLAGES["vilnam_soi"]
+BR_villages = BR_VILLAGES["vilnam_soi"]
 #hp_villages = hp_villages.to_frame()
-village_duplicates_df = OD_VILLAGES[od_villages.isin(od_villages[od_villages.duplicated()])].sort_values("vilnam_soi")
+village_duplicates_df = BR_VILLAGES[BR_villages.isin(BR_villages[BR_villages.duplicated()])].sort_values("vilnam_soi")
 #village_duplicates_df = HP_VILLAGES[HP_VILLAGES.isin(HP_VILLAGES[HP_VILLAGES.duplicated()])].sort_values(by="VILNAM_SOI")
 
 
@@ -50,17 +68,17 @@ HP_VILLAGES.sdtname_2 = HP_VILLAGES.sdtname_2.str.replace('\(Pt-II\)','')
 #     LOCATION = LOCATION.replace('dist','')
 #     LOCATION = re.sub(r'[^a-zA-Z\n\.]', ' ', LOCATION)
 #     scores = []
-#     for subdistrict in OD_VILLAGES.sdtname.dropna().unique():
+#     for subdistrict in BR_VILLAGES.sdtname.dropna().unique():
 #         score = SequenceMatcher(None, LOCATION, subdistrict.lower().strip()).ratio()
 #         scores.append(score)
 #     if max(scores)>0.8:
-#         locations.append(OD_VILLAGES.sdtname.dropna().unique()[scores.index(max(scores))])
+#         locations.append(BR_VILLAGES.sdtname.dropna().unique()[scores.index(max(scores))])
 #     else:
 #         locations.append(row['location'])
 
 # tenders_df.Location = locations
 
-blocks = OD_VILLAGES[["block_name",'dtname']].drop_duplicates().dropna()
+blocks = BR_VILLAGES[["block_name",'dtname']].drop_duplicates().dropna()
 #These revenue circles are across multiple districts
 problematic_blocks = blocks[blocks.duplicated(['block_name'],keep=False)].sort_values('block_name')
 
@@ -68,20 +86,23 @@ problematic_blocks = blocks[blocks.duplicated(['block_name'],keep=False)].sort_v
 
 #MAKE A DICTIONARY OF ONLY NON-REPEATED REVENUE CIRCLES, SUB-DISTRICTS, BLOCKS and VILLAGES MAPPED TO THEIR DISTRICTS
 #assam_revenue_circles_dict = HP_VILLAGES[['revenue_ci','district_2']].dropna().drop_duplicates().drop_duplicates(['revenue_ci'],keep=False).set_index('revenue_ci').to_dict(orient='index')
-od_subdist_dict = OD_VILLAGES[['sdtname','dtname']].dropna().drop_duplicates().drop_duplicates(['sdtname'],keep=False).set_index('sdtname').to_dict(orient='index')
-od_blocks_dict = OD_VILLAGES[['block_name','dtname']].dropna().drop_duplicates().drop_duplicates(['block_name'],keep=False).set_index('block_name').to_dict(orient='index')
-OD_VILLAGES_dict = OD_VILLAGES[['vilnam_soi','dtname']].drop_duplicates(['vilnam_soi'],keep=False).set_index('vilnam_soi').to_dict(orient='index')
+BR_subdist_dict = BR_VILLAGES[['sdtname','dtname']].dropna().drop_duplicates().drop_duplicates(['sdtname'],keep=False).set_index('sdtname').to_dict(orient='index')
+BR_blocks_dict = BR_VILLAGES[['block_name','dtname']].dropna().drop_duplicates().drop_duplicates(['block_name'],keep=False).set_index('block_name').to_dict(orient='index')
+BR_VILLAGES_dict = BR_VILLAGES[['vilnam_soi','dtname']].drop_duplicates(['vilnam_soi'],keep=False).set_index('vilnam_soi').to_dict(orient='index')
 
 
 #MAKE LIST OF DISTRICTS, REVENUE CIRCLES, SUB-DISTRICTS, BLOCKS and VILLAGES WITH NON-REPEATING NAMES
 problematic_blocksUPPERCASE = [] #Empty after forcefitted. #[rc.upper().strip() for rc in problematic_subdistricts.revenue_ci.unique()]
 problematic_blkUPPERCASE = [block.upper().strip() for block in problematic_blocks.block_name.unique()]
-od_villages = list(set(OD_VILLAGES_dict.keys())-set(problematic_blocksUPPERCASE)-set(problematic_blkUPPERCASE))
-od_blocks = list(set(od_blocks_dict.keys())-set(problematic_blocksUPPERCASE)-set(problematic_blkUPPERCASE))
-od_districts = list(set(OD_VILLAGES.dtname.dropna()))#-set(['KAMRUP','KAMRUP METRO']))
+BR_villages = sorted(set(BR_VILLAGES_dict.keys())-set(problematic_blocksUPPERCASE)-set(problematic_blkUPPERCASE))
+BR_blocks = sorted(set(BR_blocks_dict.keys())-set(problematic_blocksUPPERCASE)-set(problematic_blkUPPERCASE))
+# sorted(), not list(set(...)): set iteration order varies between processes, and
+# tag_districts() keeps the FIRST district name found in a tender's text, so an
+# unsorted list made the geocoding of multi-district tenders differ run to run.
+BR_districts = sorted(set(BR_VILLAGES.dtname.dropna()))#-set(['KAMRUP','KAMRUP METRO']))
 
 #assam_revenue_circles = list(set(assam_revenue_circles_dict.keys()))#-set(problematic_subdistricts.revenue_ci.unique())-set(problematic_sdts.sdtname_2.unique()))
-od_sub_districts = list(set(od_subdist_dict.keys())-set(problematic_blocks.block_name.unique())-set(problematic_blocks.block_name.unique()))
+BR_sub_districts = sorted(set(BR_subdist_dict.keys())-set(problematic_blocks.block_name.unique())-set(problematic_blocks.block_name.unique()))
 
 
 # METHOD-2 WEIGHTAGE METHOD
@@ -102,7 +123,7 @@ od_sub_districts = list(set(od_subdist_dict.keys())-set(problematic_blocks.block
 #         continue
 #     tender_slug = str(row['tender_externalreference'])
 #     tender_slug = re.sub(r'[^a-zA-Z0-9 \n\.]', ' ', tender_slug)
-#     for district in od_districts:
+#     for district in BR_districts:
 #         if re.findall(r'\b%s\b'%district.lower().strip(), tender_slug.lower()):
 #             tenders_df.loc[idx,'tender_district_externalReference'] = district
 #             break
@@ -129,22 +150,58 @@ for idx, row in tenders_df.iterrows():
 #     tender_slug = str(row['tender_externalreference'])
 #     tender_slug = re.sub(r'[^a-zA-Z0-9 \n\.]', ' ', tender_slug)
     
-#     for sub_district in od_sub_districts:
+#     for sub_district in BR_sub_districts:
 #         if re.findall(r'\b%s\b'%sub_district.lower(), tender_slug.lower()):
-#             tenders_df.loc[idx,'tender_district_externalReference'] = od_subdist_dict[sub_district]['dtname']
+#             tenders_df.loc[idx,'tender_district_externalReference'] = BR_subdist_dict[sub_district]['dtname']
 #             break
 
 # # GET TENDER DISTRICT BASED ON TITLE AND WORK DESCRIPTION
 
+# The worksite is frequently not named in the title or work description, but the
+# procuring office almost always is ("MINOR IRRIGATION DIVISION GAYA", "Harding
+# Road, Patna"). So search the authority and address columns too, in decreasing
+# order of how specific they are to the actual work, and fall back to any block
+# name that belongs to exactly one district.
+DISTRICT_SOURCE_COLUMNS = ['Tender Title :', 'Work Description', 'Tender Ref No :',
+                           'Issuing Address', 'Issuing Organisation Name',
+                           'Approving Organisation Name', 'Issuing Authority Name']
+DISTRICT_SOURCE_COLUMNS = [c for c in DISTRICT_SOURCE_COLUMNS if c in tenders_df.columns]
+
+cleaned_text = {column: tenders_df[column].astype(str)
+                                          .str.replace(r'[^a-zA-Z0-9 \n\.]', ' ', regex=True)
+                                          .str.lower()
+                for column in DISTRICT_SOURCE_COLUMNS}
+
+# Block names that map to exactly one district can identify it on their own.
+# Anything shorter than 4 characters collides too easily to be trusted.
+unambiguous_blocks = BR_VILLAGES[['block_name', 'dtname']].dropna().drop_duplicates()
+unambiguous_blocks['block_name'] = unambiguous_blocks['block_name'].str.strip()
+unambiguous_blocks = unambiguous_blocks.drop_duplicates(['block_name'], keep=False)
+unambiguous_blocks = unambiguous_blocks[unambiguous_blocks['block_name'].str.len() >= 4]
+unambiguous_blocks = unambiguous_blocks.sort_values(['block_name', 'dtname'])
+
 tenders_df['tender_district_title_description'] = None
-for idx, row in tenders_df.iterrows():
-    tender_slug = str(row['Tender Title :']) + ' ' + str(row['Work Description'])
-    tender_slug = re.sub(r'[^a-zA-Z0-9 \n\.]', ' ', tender_slug)
-    for district in od_districts:
-        if re.findall(r'\b%s\b'%district.lower().strip(), tender_slug.lower()):
-            tenders_df.loc[idx,'tender_district_title_description'] = district
-            break
-           
+tenders_df['district_matched_on'] = None
+
+
+def tag_districts(names_and_districts, source_label=None):
+    """Fill in districts still missing, searching the source columns in order."""
+    for column in DISTRICT_SOURCE_COLUMNS:
+        text = cleaned_text[column]
+        for name, district in names_and_districts:
+            missing = tenders_df['tender_district_title_description'].isna()
+            if not missing.any():
+                return
+            hit = missing & text.str.contains(r'\b%s\b' % re.escape(str(name).lower().strip()),
+                                              regex=True, na=False)
+            tenders_df.loc[hit, 'tender_district_title_description'] = district
+            tenders_df.loc[hit, 'district_matched_on'] = source_label or column
+
+
+tag_districts([(district, district) for district in BR_districts])
+tag_districts(list(zip(unambiguous_blocks['block_name'], unambiguous_blocks['dtname'])),
+              source_label='block name')
+
 ## BLOCK
 # for idx, row in tenders_df.iterrows():
 #     if row['tender_district_title_description'] != None:
@@ -153,10 +210,10 @@ for idx, row in tenders_df.iterrows():
 #     tender_slug = str(row['tender_title']) + ' ' + str(row['Work Description'])
 #     tender_slug = re.sub('[^a-zA-Z0-9 \n\.]', ' ', tender_slug)
     
-#     for block in od_blocks:
+#     for block in BR_blocks:
 #         if re.findall(r'\b%s\b'%block.lower().strip(), tender_slug.lower()):
 #             print(block)
-#             tenders_df.loc[idx,'tender_district_title_description'] = od_blocks_dict[block]['dtname']
+#             tenders_df.loc[idx,'tender_district_title_description'] = BR_blocks_dict[block]['dtname']
 #             break
 
             
@@ -168,16 +225,16 @@ for idx, row in tenders_df.iterrows():
 #     tender_slug = str(row['tender_title']) + ' ' + str(row['Work Description'])
 #     tender_slug = re.sub(r'[^a-zA-Z0-9 \n\.]', ' ', tender_slug)
     
-#     for sub_district in od_sub_districts:
+#     for sub_district in BR_sub_districts:
 #         if re.findall(r'\b%s\b'%sub_district.lower(), tender_slug.lower()):
-#             tenders_df.loc[idx,'tender_district_title_description'] = od_subdist_dict[sub_district]['dtname']
+#             tenders_df.loc[idx,'tender_district_title_description'] = BR_subdist_dict[sub_district]['dtname']
 #             break
 # GET TENDER DISTRICT BASED ON LOCATION COLUMN
 # tenders_df['tender_district_location'] = None
 # for idx, row in tenders_df.iterrows():
 #     tender_slug = str(row['location']) 
 #     tender_slug = re.sub(r'[^a-zA-Z0-9 \n\.]', ' ', tender_slug)
-#     for district in od_districts:
+#     for district in BR_districts:
 #         if re.findall(r'\b%s\b'%district.lower().strip(), tender_slug.lower()):
 #             tenders_df.loc[idx,'tender_district_location'] = district
 #             break
@@ -190,9 +247,9 @@ for idx, row in tenders_df.iterrows():
 #     tender_slug = str(row['location'])
 #     tender_slug = re.sub('[^a-zA-Z0-9 \n\.]', ' ', tender_slug)
     
-#     for block in od_blocks:
+#     for block in BR_blocks:
 #         if re.findall(r'\b%s\b'%block.lower().strip(), tender_slug.lower()):
-#             tenders_df.loc[idx,'tender_district_location'] = od_blocks_dict[block]['dtname']
+#             tenders_df.loc[idx,'tender_district_location'] = BR_blocks_dict[block]['dtname']
 #             break
 
             
@@ -204,9 +261,9 @@ for idx, row in tenders_df.iterrows():
 #     tender_slug = str(row['location'])
 #     tender_slug = re.sub(r'[^a-zA-Z0-9 \n\.]', ' ', tender_slug)
     
-#     for sub_district in od_sub_districts:
+#     for sub_district in BR_sub_districts:
 #         if re.findall(r'\b%s\b'%sub_district.lower(), tender_slug.lower()):
-#             tenders_df.loc[idx,'tender_district_location'] = od_subdist_dict[sub_district]['dtname']
+#             tenders_df.loc[idx,'tender_district_location'] = BR_subdist_dict[sub_district]['dtname']
 #             break
 # '''
 # BTC FLAG
@@ -237,24 +294,19 @@ for idx, row in tenders_df.iterrows():
 
 # tenders_df['DISTRICT_FINALISED'] = ''
 
-for idx, row in tenders_df.iterrows():
-    # district1 = row['tender_district_externalReference']
-    district2 = row['tender_district_title_description']
-    # district3 = row['tender_district_location']
-    districts = [district2]
-    districts = set([x for x in districts if x!='NA'])
+# An un-matched district is None, not the string 'NA'. Treating the two as the
+# same is what previously let un-geocoded tenders be reported as successes and
+# then silently dropped by geocode_blocks_3.py.
+tenders_df['DISTRICT_FINALISED'] = tenders_df['tender_district_title_description'].fillna('NA')
 
-    if len(districts)==1:
-        DISTRICT_SELECTED = list(districts)[0]
-    elif len(districts)==0:
-        DISTRICT_SELECTED = 'NA'
-    else:
-        DISTRICT_SELECTED = 'CONFLICT'
-    
-    tenders_df.loc[idx,'DISTRICT_FINALISED'] = DISTRICT_SELECTED
+# Report on the rows this run actually geocoded, not on the whole spliced file.
+splice(tenders_df, DISTRICT_GEOTAGGED_PATH, MONTH).to_csv(DISTRICT_GEOTAGGED_PATH, index=False)
 
-tenders_df.to_csv(r'D:\CDL\flood-data-ecosystem-Bihar\Sources\TENDERS\data\floodtenders_districtgeotagged.csv',index=False)
-
+geotagged = tenders_df[tenders_df['DISTRICT_FINALISED'] != 'NA']
 print('Total number of flood related tenders: ', tenders_df.shape[0])
-print('Number of tenders whose district could not be geo-tagged: ',tenders_df[tenders_df['DISTRICT_FINALISED']=='NA'].shape[0])
-print('Number of tenders whose district identification is a CONFLICT: ',tenders_df[tenders_df['DISTRICT_FINALISED']=='CONFLICT'].shape[0])
+print('Number of tenders geo-tagged to a district: {} ({:.1f}%)'.format(
+    geotagged.shape[0], geotagged.shape[0] / tenders_df.shape[0] * 100))
+print('Number of tenders whose district could not be geo-tagged: ',
+      tenders_df[tenders_df['DISTRICT_FINALISED']=='NA'].shape[0])
+print('\nDistrict identified from:')
+print(tenders_df['district_matched_on'].value_counts().to_string())

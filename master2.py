@@ -9,7 +9,7 @@ warnings.filterwarnings("ignore")
 variables_data_path = os.getcwd() + r'/Sources/master/'
 od_sd = gpd.read_file(os.getcwd()+r'/Maps/br-ids-drr_shapefile/Bihar_subdistrict_final_4326_reduced.json')
 
-date_range = pd.date_range(start="2021-04-01", end="2026-05-31", freq='MS')
+date_range = pd.date_range(start="2021-04-01", end="2026-10-31", freq='MS')
 
 # Format the date values as "YYYY_MM" strings
 formatted_dates = [date.strftime('%Y_%m') for date in date_range]
@@ -25,14 +25,35 @@ master_df = pd.concat(dfs).reset_index(drop = True)
 #df = pd.DataFrame({'timeperiod': formatted_dates})
 print(master_df)
 
+# Government response variables, named as in the data dictionary.
+# Bihar's tender text never mentions a scheme (0 hits for SDRF/SOPD/RIDF across
+# all scraped tenders) and there is no sanctions dataset for the state yet, so
+# the SDRF variables have no source: they are created as zero columns further
+# below to keep the downstream schema stable.
+government_response_variables = ['total_tender_awarded_value',
+                                 'sdrf_tenders_awarded_value',
+                                 'sdrf_sanctions_awarded_value',
+                                 'restoration_measures_tenders_awarded_value',
+                                 'relief_and_mitigation_sanction_value',
+                                 'preparedness_measures_tenders_awarded_value',
+                                 'others_tenders_awarded_value']
+
+# Cumulative-within-financial-year versions of the above, per the data dictionary.
+fy_cumsum_variables = ['total_tender_awarded_value',
+                       'sdrf_tenders_awarded_value',
+                       'sdrf_sanctions_awarded_value',
+                       'restoration_measures_tenders_awarded_value',
+                       'relief_and_mitigation_sanction_value',
+                       'others_tenders_awarded_value']
+
 # Variables for model input
 monthly_variables = ['total_tender_awarded_value',
-                     #'SOPD_tenders_awarded_value', 
-                     #'SDRF_tenders_awarded_value', 
+                     #'SOPD_tenders_awarded_value',
                      #'RIDF_tenders_awarded_value', #'LTIF_tenders_awarded_value', 'CIDF_tenders_awarded_value',
-                      #'Preparedness Measures_tenders_awarded_value', 
-                      #'Immediate Measures_tenders_awarded_value', 
-                      #'Others_tenders_awarded_value',
+                      'preparedness_measures_tenders_awarded_value',
+                      'restoration_measures_tenders_awarded_value',
+                      'relief_and_mitigation_sanction_value',
+                      'others_tenders_awarded_value',
                       #'Total_Animal_Washed_Away', 'Total_Animal_Affected',
                       #'Population_affected_Total', 'Crop_Area',
                       #'Male_Camp', 'Female_Camp', 'Children_Camp',
@@ -46,13 +67,32 @@ monthly_variables = ['total_tender_awarded_value',
 
 for variable in monthly_variables:
     print(variable)
-    variable_df = pd.read_csv(variables_data_path + variable + '.csv')
+    variable_df = pd.read_csv(variables_data_path + variable + '.csv', dtype={'timeperiod': str}).fillna('')
     #print(variable_df)
     #if variable in ['ndvi_subdis', 'ndbi_subdis']:
     #    continue#variable_df = variable_df.rename(columns = {'mean':'mean_'+variable[:4]})
     variable_df = variable_df.drop_duplicates()
     master_df = master_df.merge(variable_df, on=['object_id', 'timeperiod'], how='left')
+    
     master_df = master_df.drop(columns=master_df.filter(regex='_x$|_y$').columns)
+
+# Government response variables that have no source data in Bihar yet.
+for variable in government_response_variables:
+    if variable not in master_df.columns:
+        print(f'{variable}: no source data available, filling with 0')
+        master_df[variable] = 0.0
+    master_df[variable] = pd.to_numeric(master_df[variable], errors='coerce').fillna(0.0)
+
+# Cumulative sum within the financial year (April - March)
+month_number = master_df['timeperiod'].str[-2:].astype(int)
+master_df['financial_year'] = master_df['timeperiod'].str[:4].astype(int) - (month_number < 4).astype(int)
+master_df = master_df.sort_values(['object_id', 'timeperiod'])
+
+for variable in fy_cumsum_variables:
+    master_df[variable + '_fy_cumsum'] = master_df.groupby(
+        ['object_id', 'financial_year'])[variable].cumsum()
+
+master_df = master_df.drop(columns=['financial_year']).reset_index(drop=True)
 
 '''
 master_df['Relief_Camp_inmates'] = master_df['Male_Camp'].fillna(0).astype(int) \
@@ -69,13 +109,14 @@ master_df = master_df.drop(['Male_Camp', 'Female_Camp', 'Children_Camp',
 '''
 #Annual variables
 master_df['year'] = master_df['timeperiod'].str[:4].astype(int)
-annual_variables = [#'mean_sex_ratio', 'sum_aged_population', 'sum_young_population', 
+annual_variables = ['mean_sex_ratio', 'sum_aged_population', 'sum_young_population', 
                     'sum_population']#,
                     #'final_lu']
 
 for variable in annual_variables:
-    variable_df = pd.read_csv(variables_data_path + variable + '.csv')
+    variable_df = pd.read_csv(variables_data_path + variable + '.csv', dtype={'timeperiod': str}).fillna('')
     variable_df = variable_df.rename(columns = {'timeperiod': 'year'})
+    variable_df['year'] = variable_df['year'].astype(int)
     master_df = master_df.merge(variable_df,
                                 on = ['object_id', 'year'],
                                 how='left')
@@ -86,8 +127,8 @@ print(zero_counts)
 print(master_df.columns)
 
 # one-time variables
-onetime_variables = [#'Schools', 'RailLengths', 'RoadLengths','HealthCenters',#'gcn250_average', 
-                     #'slope_elevation',
+onetime_variables = ['school_count', 'RailLengths', 'RoadLengths','health_count',#'gcn250_average', 
+                     'elevation',
                       'antyodaya_variables'#, 'drainage_density','distance_from_river','distance_from_sea']
                      #'distance_from_river_polygon',
                      ]
@@ -95,7 +136,7 @@ master_df['year'] = ''
 
 for variable in onetime_variables:
     print(variable)
-    variable_df = pd.read_csv(variables_data_path + variable + '.csv')
+    variable_df = pd.read_csv(variables_data_path + variable + '.csv', dtype={'timeperiod': str}).fillna('')
     #columns_to_drop = [col for col in ['timeperiod', 'dtname','st_area(shape)','district'] if col in variable_df.columns]
     #if columns_to_drop:
     #    variable_df = variable_df.drop(columns=columns_to_drop)
